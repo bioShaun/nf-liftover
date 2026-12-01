@@ -196,8 +196,9 @@ ID 模式在 `<outdir>/liftover/` 下额外生成：
 
 VCF 模式在 `<outdir>/liftover/` 下额外生成：
 
-- `<prefix>.vcf.gz` 及其 `.tbi` 索引；
-- `rejected.<prefix>.vcf.gz` 及其 `.tbi` 索引。
+- `<prefix>.vcf.gz`（目标坐标）及其索引；
+- `rejected.<prefix>.vcf.gz`（源坐标）。两个 VCF 分别按目标、源 FAI 选索引：所有序列均不超过 2^29 bp 时用 TBI，否则用 CSI。排序、拒绝原因修复、索引和总数核对独立于转换，可在同一启动目录用 `-resume` 恢复。
+- 同时运行多个目标时，每个目标用独立的启动目录（含 `.nextflow/cache`）、`-w` 和 `--outdir`；切换目录前把输入和流程路径转为绝对路径。只分开 `-w` 不会隔离 session 锁。
 
 启用 `--split_bed` 时，仅 ID 模式的 `.bed` 和 `.snpcalling.bed` 转换为 split-genome 坐标；`.id` 和 `.pos.tsv` 仍保留目标基因组原始坐标。
 

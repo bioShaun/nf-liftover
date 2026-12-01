@@ -22,7 +22,8 @@ process LIFTOVER_VCF {
     stageAs query_fai, 'liftover_query.fa.fai'
 
     output:
-    files = files('out/*')
+    success: Path = file('out/input.vcf.gz')
+    rejected: Path = file('out/rejected.input.vcf.gz')
     versions: Path = file("versions.yml")
 
     script:
@@ -36,8 +37,6 @@ process LIFTOVER_VCF {
     prefix=\${prefix%.bcf}
     out_vcf="out/\${prefix}.vcf.gz"
     rejected_vcf="out/rejected.\${prefix}.vcf.gz"
-    sorted_out_vcf="out/\${prefix}.sorted.tmp.vcf.gz"
-    sorted_rejected_vcf="out/rejected.\${prefix}.sorted.tmp.vcf.gz"
 
     transanno liftvcf \
       --original-assembly liftover_ref.fa \
@@ -48,21 +47,9 @@ process LIFTOVER_VCF {
       --fail "\${rejected_vcf}" \
       ${args}
 
-    if [ -s "\${out_vcf}" ]; then
-      bcftools sort -Oz -o "\${sorted_out_vcf}" -T "\${TMPDIR}/bcftools-sort-success.XXXXXX" "\${out_vcf}"
-      mv -f "\${sorted_out_vcf}" "\${out_vcf}"
-      tabix -f -p vcf "\${out_vcf}"
-    fi
-    if [ -s "\${rejected_vcf}" ]; then
-      bcftools sort -Oz -o "\${sorted_rejected_vcf}" -T "\${TMPDIR}/bcftools-sort-rejected.XXXXXX" "\${rejected_vcf}"
-      mv -f "\${sorted_rejected_vcf}" "\${rejected_vcf}"
-      tabix -f -p vcf "\${rejected_vcf}"
-    fi
-
     {
       echo '"${task.process}":'
       echo "    transanno: \$(transanno --version | awk '{ print \$2 }')"
-      echo "    tabix: \$(tabix --version 2>&1 | head -n 1 | awk '{ print \$2 }')"
     } > versions.yml
     """
 
@@ -74,13 +61,50 @@ process LIFTOVER_VCF {
     prefix=\${prefix%.vcf}
     prefix=\${prefix%.bcf}
     touch "out/\${prefix}.vcf.gz"
-    touch "out/\${prefix}.vcf.gz.tbi"
     touch "out/rejected.\${prefix}.vcf.gz"
-    touch "out/rejected.\${prefix}.vcf.gz.tbi"
     {
       echo '"${task.process}":'
       echo "    transanno: 1.2.0"
       echo "    tabix: 1.17"
     } > versions.yml
+    """
+}
+
+process FINALIZE_VCF {
+    label 'tool_ngs'
+    label 'small_mem'
+
+    input:
+    success: Path
+    rejected: Path
+    original: Path
+    source_fai: Path
+    target_fai: Path
+
+    stage:
+    stageAs original, 'original.vcf'
+    stageAs source_fai, 'source.fai'
+    stageAs target_fai, 'target.fai'
+
+    output:
+    files = files('out/*')
+    versions: Path = file('versions.yml')
+
+    script:
+    """
+    finalize_liftover_vcf.sh '${success}' '${rejected}' '${original}' '${source_fai}' '${target_fai}'
+    echo '"${task.process}":' > versions.yml
+    bcftools --version | awk 'NR==1 {print "    bcftools: " \$2}' >> versions.yml
+    """
+
+    stub:
+    """
+    mkdir -p out
+    for pair in 'input.vcf.gz target.fai' 'rejected.input.vcf.gz source.fai'; do
+      read -r name fai <<< "\$pair"
+      ext=\$(awk '\$2 > 536870912 {long_seq=1} END {print long_seq ? "csi" : "tbi"}' "\$fai")
+      touch "out/\$name" "out/\$name.\$ext"
+    done
+    echo '"${task.process}": {}' > versions.yml
     """
 }

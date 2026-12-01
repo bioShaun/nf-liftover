@@ -5,7 +5,7 @@ nextflow.enable.types = true
 include { PREPARE_GENOMES } from './subworkflows/prepare_genomes'
 include { ALIGN_AND_CHAIN  } from './subworkflows/align_and_chain'
 include { LIFTOVER         } from './subworkflows/liftover'
-include { LIFTOVER_VCF     } from './modules/local/liftover_vcf'
+include { LIFTOVER_VCF; FINALIZE_VCF } from './modules/local/liftover_vcf'
 include { COLLATE_VERSIONS } from './modules/local/collate_versions'
 include { WRITE_CHAIN_META } from './modules/local/write_chain_meta'
 include { WRITE_RUN_META   } from './modules/local/write_run_meta'
@@ -351,7 +351,7 @@ workflow {
         }
 
         if (params.vcf) {
-            lifted = LIFTOVER_VCF(
+            raw_vcf = LIFTOVER_VCF(
                 channel.value(file(params.vcf)),
                 chain_for_lift,
                 prepared.ref_fa,
@@ -359,6 +359,8 @@ workflow {
                 prepared.ref_fai,
                 prepared.query_fai
             )
+            lifted = FINALIZE_VCF(raw_vcf.success, raw_vcf.rejected, channel.value(file(params.vcf)), prepared.ref_fai, prepared.query_fai)
+            aligned_versions = aligned_versions.mix(raw_vcf.versions)
         } else {
             lifted = LIFTOVER(
                 channel.value(file(params.id)),
